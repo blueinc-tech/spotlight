@@ -2,9 +2,10 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useActionState } from "react";
+import { startTransition, useActionState, useEffect, useState, type FormEvent } from "react";
 import { Button, Field, Input, PasswordInput } from "@/components/admin/ui";
 import { login, requestPasswordReset, resetPassword, setupFirstAdmin, type FormState } from "@/app/admin/actions/auth";
+import { TURNSTILE_FIELD, useTurnstile } from "@/components/turnstile";
 
 export function AuthCard({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
   return (
@@ -29,15 +30,50 @@ function Alert({ state }: { state: FormState }) {
   return null;
 }
 
+/**
+ * useActionState plus the Cloudflare Turnstile check (sign-in and password-reset request).
+ * Waits for the token before sending, and takes a fresh one after every answer.
+ */
+function useCheckedAction(fn: (prev: FormState, formData: FormData) => Promise<FormState>) {
+  const [state, dispatch, pending] = useActionState(fn, null);
+  const turnstile = useTurnstile("en");
+  const [verifying, setVerifying] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const { reset } = turnstile;
+  useEffect(() => {
+    if (state) reset();
+  }, [state, reset]);
+  const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (pending || verifying) return;
+    const fd = new FormData(e.currentTarget);
+    if (turnstile.enabled) {
+      setVerifying(true);
+      const token = await turnstile.getToken();
+      setVerifying(false);
+      if (!token) {
+        setLocalError("Please complete the security check, then try again.");
+        return;
+      }
+      fd.set(TURNSTILE_FIELD, token);
+    }
+    setLocalError(null);
+    startTransition(() => dispatch(fd));
+  };
+  const shown: FormState = localError ? { error: localError } : state;
+  return { state: shown, pending: pending || verifying, onSubmit, widget: turnstile.widget };
+}
+
 export function LoginForm({ next, notice }: { next?: string; notice?: string }) {
-  const [state, action, pending] = useActionState(login, null);
+  const { state, pending, onSubmit, widget } = useCheckedAction(login);
   return (
-    <form action={action} className="space-y-4">
+    <form method="post" onSubmit={onSubmit} className="space-y-4">
       {notice && !state && <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p>}
       <Alert state={state} />
       <input type="hidden" name="next" value={next ?? ""} />
       <Field label="Email">{(p) => <Input {...p} name="email" type="email" autoComplete="username" required autoFocus />}</Field>
       <Field label="Password">{(p) => <PasswordInput {...p} name="password" autoComplete="current-password" required />}</Field>
+      {widget}
       <Button type="submit" variant="primary" className="w-full" loading={pending}>Sign in</Button>
       <p className="text-center text-sm">
         <Link href="/admin/reset-password/" className="text-zinc-500 hover:text-zinc-800">Forgot your password?</Link>
@@ -69,11 +105,12 @@ export function SetupForm({ needsToken }: { needsToken: boolean }) {
 }
 
 export function RequestResetForm() {
-  const [state, action, pending] = useActionState(requestPasswordReset, null);
+  const { state, pending, onSubmit, widget } = useCheckedAction(requestPasswordReset);
   return (
-    <form action={action} className="space-y-4">
+    <form method="post" onSubmit={onSubmit} className="space-y-4">
       <Alert state={state} />
       <Field label="Email">{(p) => <Input {...p} name="email" type="email" required autoComplete="email" />}</Field>
+      {widget}
       <Button type="submit" variant="primary" className="w-full" loading={pending}>Send reset link</Button>
       <p className="text-center text-sm"><Link href="/admin/login/" className="text-zinc-500 hover:text-zinc-800">Back to sign in</Link></p>
     </form>

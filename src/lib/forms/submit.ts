@@ -21,7 +21,7 @@ function dedupeKeyFor(formKey: string, ipHash: string, data: Record<string, stri
 
 export type SubmitResult =
   | { ok: true; downloadUrl?: string }
-  | { ok: false; error: "invalid" | "rate_limited" | "server"; fieldErrors?: Record<string, string> };
+  | { ok: false; error: "invalid" | "rate_limited" | "verification" | "server"; fieldErrors?: Record<string, string> };
 
 /**
  * Core submission pipeline (framework-independent so it can be tested):

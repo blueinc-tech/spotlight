@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { Toaster } from "sonner";
 import "../globals.css";
+import { TurnstileProvider } from "@/components/turnstile";
+import { turnstileSiteKey } from "@/lib/turnstile";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 
@@ -18,7 +20,7 @@ export default function AdminRootLayout({ children }: { children: React.ReactNod
   return (
     <html lang="en" className={inter.variable}>
       <body className="bg-zinc-50 font-[family-name:var(--font-inter)] text-zinc-900 antialiased">
-        {children}
+        <TurnstileProvider siteKey={turnstileSiteKey()}>{children}</TurnstileProvider>
         <Toaster position="bottom-right" richColors closeButton />
       </body>
     </html>

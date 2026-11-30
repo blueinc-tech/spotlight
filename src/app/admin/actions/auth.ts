@@ -13,11 +13,19 @@ import { audit } from "@/lib/audit";
 import { emailConfigured, sendEmail } from "@/lib/email";
 import { siteUrl } from "@/lib/env";
 import { clientIpFrom } from "@/lib/client-ip";
+import { TURNSTILE_FIELD, turnstilePassed, verifyTurnstile } from "@/lib/turnstile";
 
 export type FormState = { error?: string; fieldErrors?: Record<string, string>; message?: string } | null;
 
 async function clientIp() {
   return clientIpFrom(await headers());
+}
+
+const VERIFICATION_ERROR = "Please complete the security check, then try again.";
+
+/** Cloudflare Turnstile check (passes when the Turnstile keys are not configured). */
+async function passesHumanCheck(formData: FormData): Promise<boolean> {
+  return turnstilePassed(await verifyTurnstile(formData.get(TURNSTILE_FIELD), await clientIp()));
 }
 
 /** Constant-time string comparison (hashing first makes the lengths equal). */
@@ -41,6 +49,7 @@ export async function login(_prev: FormState, formData: FormData): Promise<FormS
   const parsed = loginSchema.safeParse({ email: formData.get("email"), password: formData.get("password") });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { email, password } = parsed.data;
+  if (!(await passesHumanCheck(formData))) return { error: VERIFICATION_ERROR };
 
   // Limit password guessing per IP, per account from one IP, and (more loosely) per account
   // overall. The tight limit is keyed on account + IP so that someone who only knows an
@@ -135,6 +144,7 @@ const requestSchema = z.object({ email: z.string().trim().toLowerCase().email("E
 export async function requestPasswordReset(_prev: FormState, formData: FormData): Promise<FormState> {
   const parsed = requestSchema.safeParse({ email: formData.get("email") });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
+  if (!(await passesHumanCheck(formData))) return { error: VERIFICATION_ERROR };
   const generic = { message: "If an account exists for that address, a reset link has been sent." };
   const [byIp, byEmail] = await Promise.all([
     rateLimit(`reset:${hashIdentifier(await clientIp())}`, 5, 3600),
