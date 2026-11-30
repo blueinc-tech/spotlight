@@ -8,6 +8,8 @@ import { siteUrl } from "@/lib/env";
 import { getMediaMap } from "@/lib/content/public";
 import { CookieConsent } from "@/components/site/cookie-consent";
 import { BackToTop, RevealObserver } from "@/components/site/motion";
+import { TurnstileProvider } from "@/components/turnstile";
+import { turnstileSiteKey } from "@/lib/turnstile";
 
 const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], weight: ["500", "600", "700"], variable: "--font-jakarta", display: "swap" });
 const urbanist = Urbanist({ subsets: ["latin"], weight: ["300", "400", "500", "600", "700"], variable: "--font-urbanist", display: "swap" });
@@ -62,7 +64,7 @@ export default async function SiteRootLayout({ children, params }: LayoutProps<"
         <a href="#content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded focus:bg-white focus:px-4 focus:py-2 focus:text-ink focus:shadow">
           {t("skipToContent", lang)}
         </a>
-        {children}
+        <TurnstileProvider siteKey={turnstileSiteKey()}>{children}</TurnstileProvider>
         <RevealObserver />
         <BackToTop label={t("backToTop", lang)} />
         <CookieConsent

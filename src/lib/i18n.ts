@@ -78,6 +78,10 @@ const dict = {
     en: "Too many submissions. Please wait a few minutes and try again.",
     fr: "Trop d'envois. Veuillez patienter quelques minutes puis réessayer.",
   },
+  formVerification: {
+    en: "Please complete the security check on this form, then try again.",
+    fr: "Veuillez compléter la vérification de sécurité de ce formulaire, puis réessayer.",
+  },
   downloadReport: { en: "Download the report", fr: "Télécharger le rapport" },
   formClosed: { en: "This form is closed.", fr: "Ce formulaire est fermé." },
   cookieAccept: { en: "Accept", fr: "Accepter" },

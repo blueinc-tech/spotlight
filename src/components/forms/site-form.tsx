@@ -1,31 +1,62 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useId, useRef, type FormEvent } from "react";
+import { startTransition, useActionState, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { SubmitResult } from "@/lib/forms/submit";
 import { submitForm } from "@/app/actions/forms";
 import { FORMS } from "@/lib/forms/definitions";
 import type { FormKey } from "@/lib/blocks/schema";
 import { t, type Locale } from "@/lib/i18n";
 import { IconDownload } from "@/components/site/icons";
+import { TURNSTILE_FIELD, useTurnstile } from "@/components/turnstile";
 
 /**
  * Submit through a handler instead of <form action>: React would otherwise reset the form
  * after every attempt, wiping the visitor's answers and the anti-spam start time.
  */
-export function useSiteFormSubmit() {
+export function useSiteFormSubmit(locale: Locale) {
   const [state, action, pending] = useActionState<SubmitResult | null, FormData>(submitForm, null);
+  const turnstile = useTurnstile(locale);
+  const [verifying, setVerifying] = useState(false);
+  const [verifyFailed, setVerifyFailed] = useState(false);
   const startedAt = useRef(0);
   // Recorded on the client after hydration (cached HTML must not carry a server timestamp).
   useEffect(() => {
     startedAt.current = Date.now();
   }, []);
-  const onSubmit = (e: FormEvent<HTMLFormElement>) => {
+  // Turnstile tokens are single-use: get a fresh one after every refused attempt (after a
+  // success the form is replaced by the thank-you message).
+  const { reset } = turnstile;
+  useEffect(() => {
+    if (state && !state.ok) reset();
+  }, [state, reset]);
+  const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (pending || verifying) return;
     const fd = new FormData(e.currentTarget);
     fd.set("_t", String(startedAt.current || Date.now()));
+    if (turnstile.enabled) {
+      setVerifying(true);
+      const token = await turnstile.getToken();
+      setVerifying(false);
+      if (!token) {
+        setVerifyFailed(true);
+        return;
+      }
+      fd.set(TURNSTILE_FIELD, token);
+    }
+    setVerifyFailed(false);
     startTransition(() => action(fd));
   };
-  return { state, pending, onSubmit };
+  // A failed local check shows the same message as a token the server refused.
+  const shown: SubmitResult | null = verifyFailed ? { ok: false, error: "verification" } : state;
+  return { state: shown, pending: pending || verifying, onSubmit, widget: turnstile.widget };
+}
+
+/** Message for a failed submission. */
+export function formErrorMessage(state: Extract<SubmitResult, { ok: false }>, locale: Locale, fallback?: string) {
+  if (state.error === "rate_limited") return t("formRateLimited", locale);
+  if (state.error === "verification") return t("formVerification", locale);
+  return fallback ?? t("formError", locale);
 }
 
 /** Hidden anti-spam inputs shared by every public form. */
@@ -56,7 +87,7 @@ export function SiteForm({
   compact?: boolean;
 }) {
   const def = FORMS[formKey];
-  const { state, pending, onSubmit } = useSiteFormSubmit();
+  const { state, pending, onSubmit, widget } = useSiteFormSubmit(locale);
   const uid = useId();
 
   if (state?.ok) {
@@ -115,9 +146,10 @@ export function SiteForm({
       })}
       {state && !state.ok && (
         <p role="alert" className="text-sm text-red-600 sm:col-span-2">
-          {state.error === "rate_limited" ? t("formRateLimited", locale) : t("formError", locale)}
+          {formErrorMessage(state, locale)}
         </p>
       )}
+      {widget && <div className="sm:col-span-2">{widget}</div>}
       <div className="flex justify-center sm:col-span-2">
         <button type="submit" disabled={pending} className="btn btn-primary min-w-[146px] disabled:opacity-60">
           {pending ? t("sending", locale) : def.submit[locale]}
